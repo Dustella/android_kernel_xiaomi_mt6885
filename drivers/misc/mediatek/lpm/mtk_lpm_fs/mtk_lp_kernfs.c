@@ -186,7 +186,9 @@ int mtk_lp_kernfs_create_file(struct kernfs_node *parent,
 	else
 		ops = &mtk_lp_kernfs_kfops_rw;
 
+	/* Preserve the implicit root ownership of the old kernfs API. */
 	kn = __kernfs_create_file(parent, name, mode & 0755,
+				GLOBAL_ROOT_UID, GLOBAL_ROOT_GID,
 				4096, ops, attr, NULL, NULL);
 
 	if (IS_ERR(kn))

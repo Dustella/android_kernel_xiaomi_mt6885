@@ -35,6 +35,9 @@ extern void init_idle(struct task_struct *idle, int cpu);
 extern int sched_fork(unsigned long clone_flags, struct task_struct *p);
 extern void sched_dead(struct task_struct *p);
 
+typedef int (*task_call_f)(struct task_struct *p, void *arg);
+int task_call_func(struct task_struct *p, task_call_f func, void *arg);
+
 void __noreturn do_task_dead(void);
 void __noreturn make_task_dead(int signr);
 

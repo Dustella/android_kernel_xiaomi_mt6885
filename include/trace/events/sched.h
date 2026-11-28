@@ -8,6 +8,7 @@
 #include <linux/sched/numa_balancing.h>
 #include <linux/tracepoint.h>
 #include <linux/binfmts.h>
+#include <linux/cgroup.h>
 
 #ifdef CONFIG_MTK_SCHED_TRACERS
 /* M: states for tracking I/O & mutex events
@@ -247,20 +248,23 @@ TRACE_EVENT(sched_switch,
 		__entry->next_pid	= next->pid;
 		__entry->next_prio	= next->prio;
 #if defined(CONFIG_MTK_SCHED_TRACERS) && defined(CONFIG_CGROUPS)
+		/* Controller-local IDs, not the global 64-bit kernfs cgroup ID. */
+		rcu_read_lock();
 #if defined(CONFIG_CPUSETS)
-		__entry->prev_cgrp_id	= prev->cgroups->subsys[0]->cgroup->id;
-		__entry->next_cgrp_id	= next->cgroups->subsys[0]->cgroup->id;
+		__entry->prev_cgrp_id	= task_css(prev, cpuset_cgrp_id)->id;
+		__entry->next_cgrp_id	= task_css(next, cpuset_cgrp_id)->id;
 #else
 		__entry->prev_cgrp_id	= 0;
 		__entry->next_cgrp_id	= 0;
 #endif
 #if defined(CONFIG_SCHED_TUNE)
-		__entry->prev_st_cgrp_id = prev->cgroups->subsys[3]->cgroup->id;
-		__entry->next_st_cgrp_id = next->cgroups->subsys[3]->cgroup->id;
+		__entry->prev_st_cgrp_id = task_css(prev, schedtune_cgrp_id)->id;
+		__entry->next_st_cgrp_id = task_css(next, schedtune_cgrp_id)->id;
 #else
 		__entry->prev_st_cgrp_id = 0;
 		__entry->next_st_cgrp_id = 0;
 #endif
+		rcu_read_unlock();
 #endif
 		/* XXX SCHED_DEADLINE */
 	),

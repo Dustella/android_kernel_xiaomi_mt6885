@@ -558,6 +558,8 @@ int drm_mode_setcrtc(struct drm_device *dev, void *data,
 	struct drm_modeset_acquire_ctx ctx;
 	int ret;
 	int i;
+	/* Only successfully looked-up connectors hold references to release. */
+	int num_connectors = 0;
 
 	if (!drm_core_check_feature(dev, DRIVER_MODESET))
 		return -EINVAL;
@@ -674,7 +676,6 @@ retry:
 		}
 
 		for (i = 0; i < crtc_req->count_connectors; i++) {
-			connector_set[i] = NULL;
 			set_connectors_ptr = (uint32_t __user *)(unsigned long)crtc_req->set_connectors_ptr;
 			if (get_user(out_id, &set_connectors_ptr[i])) {
 				ret = -EFAULT;
@@ -693,7 +694,7 @@ retry:
 					connector->base.id,
 					connector->name);
 
-			connector_set[i] = connector;
+			connector_set[num_connectors++] = connector;
 		}
 	}
 
@@ -711,13 +712,18 @@ out:
 		drm_framebuffer_put(fb);
 
 	if (connector_set) {
-		for (i = 0; i < crtc_req->count_connectors; i++) {
-			if (connector_set[i])
-				drm_connector_put(connector_set[i]);
-		}
+		for (i = 0; i < num_connectors; i++)
+			drm_connector_put(connector_set[i]);
 	}
 	kfree(connector_set);
 	drm_mode_destroy(dev, mode);
+
+	/* In case we need to retry... */
+	connector_set = NULL;
+	fb = NULL;
+	mode = NULL;
+	num_connectors = 0;
+
 	if (ret == -EDEADLK) {
 		drm_modeset_backoff(&ctx);
 		goto retry;

@@ -13,6 +13,7 @@
 #undef pr_fmt
 #define pr_fmt(fmt) "Task-Turbo: " fmt
 
+#include <linux/cgroup.h>
 #include <linux/list.h>
 #include <linux/sched.h>
 #include <linux/module.h>
@@ -22,6 +23,7 @@
 #define CREATE_TRACE_POINTS
 #include <trace_task_turbo.h>
 
+/* SchedTune CSS IDs: root is 1, children start at 2 in creation order. */
 #define TOP_APP_GROUP_ID	4
 #define TURBO_PID_COUNT		8
 #define RENDER_THREAD_NAME	"RenderThread"
@@ -286,13 +288,16 @@ MODULE_PARM_DESC(unset_turbo_pid, "unset turbo task by pid");
 static inline int get_st_group_id(struct task_struct *task)
 {
 #if IS_ENABLED(CONFIG_SCHED_TUNE)
-	const int subsys_id = schedtune_cgrp_id;
-	struct cgroup *grp;
+	int id;
 
+	/*
+	 * Use the controller-local ID, matching the legacy SchedTune
+	 * hierarchy numbering rather than the kernfs directory ID.
+	 */
 	rcu_read_lock();
-	grp = task_cgroup(task, subsys_id);
+	id = task_css(task, schedtune_cgrp_id)->id;
 	rcu_read_unlock();
-	return grp->id;
+	return id;
 #else
 	return 0;
 #endif

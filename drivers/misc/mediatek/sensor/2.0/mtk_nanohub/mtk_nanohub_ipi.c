@@ -101,7 +101,7 @@ static int ipi_txrx_bufs(struct ipi_transfer *t)
 	if (!timeout) {
 		pr_err("transfer timeout, recovery_remains:%u\n!", recovery_remains);
 		hw->count = -1;
-		now_time = ktime_get_boot_ns();
+		now_time = ktime_get_boottime_ns();
 		if (now_time - last_recovery_time > 2000000000
 			&& recovery_remains > 0) {
 			recovery_remains--;
