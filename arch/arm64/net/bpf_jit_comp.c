@@ -1027,6 +1027,21 @@ out:
 	return prog;
 }
 
+void bpf_jit_free(struct bpf_prog *prog)
+{
+	struct arm64_jit_data *jit_data = prog->aux->jit_data;
+
+	/* A later subprogram can fail before this one's second JIT pass. */
+	if (jit_data) {
+		kfree(jit_data->ctx.offset);
+		kfree(jit_data);
+		prog->aux->jit_data = NULL;
+	}
+	if (prog->jited)
+		bpf_jit_binary_free(bpf_jit_binary_hdr(prog));
+	bpf_prog_unlock_free(prog);
+}
+
 void *bpf_jit_alloc_exec(unsigned long size)
 {
 	return __vmalloc_node_range(size, PAGE_SIZE, BPF_JIT_REGION_START,
