@@ -741,6 +741,9 @@ const struct exception_table_entry *search_bpf_extables(unsigned long addr)
 	prog = bpf_prog_ksym_find(addr);
 	if (!prog)
 		goto out;
+	/* The main wrapper shares func[0]'s address, not its exception table. */
+	if (!prog->is_func && prog->aux->func_cnt)
+		prog = prog->aux->func[0];
 	if (!prog->aux->num_exentries)
 		goto out;
 
