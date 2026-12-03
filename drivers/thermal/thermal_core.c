@@ -25,6 +25,7 @@
 #include <net/netlink.h>
 #include <net/genetlink.h>
 #include <linux/suspend.h>
+#include <drm/drm_notifier_mi.h>
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/thermal.h>
@@ -1535,6 +1536,89 @@ static struct notifier_block thermal_pm_nb = {
 	.notifier_call = thermal_pm_notify,
 };
 
+/*
+ * Xiaomi thermal_message device (/sys/class/thermal/thermal_message), as
+ * expected by the stock vendor mi_thermald: it watches screen_state with
+ * inotify and uses it to pick the screen-on (target / 100) or screen-off
+ * (target % 100) level of every "XXYY" target, and watches sconfig for the
+ * thermal scene (thermal-map.conf index).
+ */
+static atomic_t thermal_screen_state = ATOMIC_INIT(1);
+static atomic_t thermal_sconfig = ATOMIC_INIT(-1);
+static struct device thermal_message_dev;
+
+static ssize_t screen_state_show(struct device *dev,
+				 struct device_attribute *attr, char *buf)
+{
+	return snprintf(buf, PAGE_SIZE, "%d\n",
+			atomic_read(&thermal_screen_state));
+}
+static DEVICE_ATTR_RO(screen_state);
+
+static ssize_t sconfig_show(struct device *dev,
+			    struct device_attribute *attr, char *buf)
+{
+	return snprintf(buf, PAGE_SIZE, "%d\n", atomic_read(&thermal_sconfig));
+}
+
+static ssize_t sconfig_store(struct device *dev,
+			     struct device_attribute *attr,
+			     const char *buf, size_t len)
+{
+	int val;
+
+	if (kstrtoint(buf, 10, &val))
+		return -EINVAL;
+
+	atomic_set(&thermal_sconfig, val);
+	return len;
+}
+static DEVICE_ATTR(sconfig, 0664, sconfig_show, sconfig_store);
+
+static struct attribute *thermal_message_attrs[] = {
+	&dev_attr_screen_state.attr,
+	&dev_attr_sconfig.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(thermal_message);
+
+static int thermal_screen_notify(struct notifier_block *nb,
+				 unsigned long event, void *data)
+{
+	struct drm_notifier_data *evdata = data;
+	int state;
+
+	if (event != DRM_EVENT_BLANK || !evdata || !evdata->data)
+		return NOTIFY_DONE;
+
+	/* POWERDOWN and the doze states (LP1/LP2) count as screen off */
+	state = *(int *)evdata->data == DRM_BLANK_UNBLANK;
+	if (atomic_xchg(&thermal_screen_state, state) != state)
+		sysfs_notify(&thermal_message_dev.kobj, NULL, "screen_state");
+
+	return NOTIFY_OK;
+}
+
+static struct notifier_block thermal_screen_nb = {
+	.notifier_call = thermal_screen_notify,
+};
+
+static int thermal_message_init(void)
+{
+	int ret;
+
+	thermal_message_dev.class = &thermal_class;
+	thermal_message_dev.groups = thermal_message_groups;
+	dev_set_name(&thermal_message_dev, "thermal_message");
+	ret = device_register(&thermal_message_dev);
+	if (ret) {
+		put_device(&thermal_message_dev);
+		return ret;
+	}
+
+	return drm_register_client(&thermal_screen_nb);
+}
+
 static int __init thermal_init(void)
 {
 	int result;
@@ -1559,6 +1643,10 @@ static int __init thermal_init(void)
 	result = register_pm_notifier(&thermal_pm_nb);
 	if (result)
 		pr_warn("Thermal: Can not register suspend notifier, return %d\n", result);
+
+	result = thermal_message_init();
+	if (result)
+		pr_warn("Thermal: Can not create thermal_message, return %d\n", result);
 
 	return 0;
 
